@@ -39,6 +39,7 @@
  * and the SystemCoreClock extern.
  */
 #include "target.h"
+#include <stddef.h>
 
 #ifndef TARGET_LPC845
 #error "hal_systick_lpc845.c must only be compiled when TARGET_LPC845 is defined in target.h"
@@ -51,7 +52,7 @@
 /**
  * @brief   Maximum reload value for the 24-bit Cortex-M0+ SysTick counter.
  */
-#define SYSTICK_MAX_RELOAD  (SysTick_LOAD_RELOAD_Msk)   /* 0x00FFFFFF */
+#define SYSTICK_MAX_RELOAD  0x00FFFFFF   /* 0x00FFFFFF */
 
 /*===========================================================================*
  * Private variables

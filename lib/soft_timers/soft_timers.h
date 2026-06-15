@@ -93,6 +93,8 @@ typedef enum
  */
 soft_timers_status_t soft_timers_init(uint32_t cpu_hz, uint32_t tick_hz);
 
+void soft_timers_process_on_tick(bool);
+
 /**
  * @brief   Start (or restart) a software timer.
  *
@@ -129,13 +131,11 @@ soft_timers_status_t soft_timer_stop(soft_timer_id_t id);
  * @brief   Return whether a timer is currently active (counting down).
  *
  * @param[in]   id              Timer index (0 … SOFT_TIMERS_MAX_TIMERS - 1).
- * @param[out]  p_is_running    Pointer to a boolean variable where the running state 
- * will be stored (@c true if running, @c false otherwise).
  *
- * @return  @c SOFT_TIMERS_OK on success.
- * @return  @c SOFT_TIMERS_ERR_INVALID_ARG if @p id is invalid or @p p_is_running is NULL.
+ * @return  @c true if timer is running.
+ * @return  @c false if timer is not running or if timer id is incorrect.
  */
-soft_timers_status_t soft_timer_is_running(soft_timer_id_t id, bool *p_is_running);
+bool soft_timer_is_running(soft_timer_id_t id);
 
 /**
  * @brief   Convert milliseconds to ticks.

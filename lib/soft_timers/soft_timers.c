@@ -47,6 +47,8 @@ static soft_timer_t s_timers[SOFT_TIMERS_MAX_TIMERS];
 /** @brief Tick frequency stored at initialisation (Hz). */
 static uint32_t s_tick_hz;
 
+static bool process_on_tick=0;
+
 /*===========================================================================*
  * Private helper — bounds check
  *===========================================================================*/
@@ -132,18 +134,20 @@ soft_timers_status_t soft_timer_stop(soft_timer_id_t id)
     return SOFT_TIMERS_OK;
 }
 
+void soft_timers_process_on_tick(bool value)
+{
+	process_on_tick = value;
+}
+
 /* -------------------------------------------------------------------------- */
 
-soft_timers_status_t soft_timer_is_running(soft_timer_id_t id, bool *p_is_running)
+bool soft_timer_is_running(soft_timer_id_t id)
 {
-    if (!is_valid_id(id) || (p_is_running == NULL))
-    {
-        return SOFT_TIMERS_ERR_INVALID_ARG;
-    }
-
-    *p_is_running = (s_timers[id].active && !s_timers[id].expired);
-    
-    return SOFT_TIMERS_OK;
+	if(!is_valid_id(id))
+	{
+		return false;
+	}
+    return (s_timers[id].active && !s_timers[id].expired);
 }
 
 /* -------------------------------------------------------------------------- */
@@ -176,6 +180,10 @@ void soft_timers_tick(void)
                 s_timers[i].expired = true;
             }
         }
+    }
+    if(process_on_tick)
+    {
+    	soft_timers_process();
     }
 }
 
