@@ -2,7 +2,7 @@
  * @file    hal_uart_lpc845.c
  * @brief   HAL UART port implementation for NXP LPC845 (Cortex-M0+).
  *
- * @details Implements the @ref hal_uart.h interface for the five USART
+ * @details Implements the @ref hal_uart.h interface for only 3 of the five USART
  *          peripherals available on the LPC845.
  *
  *          ### Hardware resources used
@@ -12,58 +12,9 @@
  *          | HAL_UART_ID_0 (USART0) | 0x40064000 | 14 | 3 | 3 |
  *          | HAL_UART_ID_1 (USART1) | 0x40068000 | 15 | 4 | 4 |
  *          | HAL_UART_ID_2 (USART2) | 0x4006C000 | 16 | 5 | 5 |
- *          | HAL_UART_ID_3 (USART3) | 0x40070000 | 17 | 6 | 6 |
- *          | HAL_UART_ID_4 (USART4) | 0x40074000 | 18 | 7 | 7 |
  *
  *          ### Clock architecture (UM11029 §13, §18)
  *
- *          @code
- *          MainClock
- *              │
- *              ▼
- *          SYSCON->UARTCLKDIV      (÷ 1..255, reset = 1)
- *              │
- *              ▼
- *          FRG (Fractional Rate Generator)
- *              FRGDIV  = 0xFF  (fixed, denominator = 256)
- *              FRGMULT = M     (0..255, nominator)
- *              Output  = input * 256 / (256 + M)
- *              │
- *              ▼
- *          USART BRG register    (÷ BRG+1)
- *              │
- *              ▼
- *          OSR register          (÷ OSR+1, default 15 → 16× oversampling)
- *              │
- *              ▼
- *          Baud clock
- *          @endcode
- *
- *          Baud rate formula:
- *          @code
- *          baud = (MainClock / UARTCLKDIV) * 256
- *                 / (256 + FRGMULT)
- *                 / (BRG + 1)
- *                 / (OSR + 1)
- *          @endcode
- *
- *          This port sets UARTCLKDIV = 1 and uses 16× oversampling (OSR = 15).
- *          It configures the FRG and BRG to minimise baud-rate error using the
- *          two-step algorithm described in UM11029 §13.3:
- *          1. Compute the ideal integer divisor  D = MainClock / (baud × 16).
- *          2. Set BRG = D - 1.
- *          3. Compute FRGMULT to absorb the fractional remainder.
- *
- *          ### ISR strategy
- *
- *          - **RX**: RXRDY interrupt is always enabled after init.  The ISR
- *            reads RXDAT and pushes into the RX queue.  Overflow (queue full)
- *            silently discards the incoming byte; no error flag is set in this
- *            version.
- *
- *          - **TX**: TXRDY interrupt is enabled only when bytes are enqueued
- *            and disabled automatically when the TX queue empties.  This avoids
- *            spurious interrupts and does not waste CPU cycles polling.
  *
  *          ### Switch matrix note
  *
@@ -103,62 +54,8 @@
 #include <string.h>     /* memset */
 
 /*===========================================================================*
- * Private constants — register bit definitions
- * -------------------------------------------------------------------------
- * All values taken from UM11029 Rev 1.7, Chapter 18 (USART).
- * Register offsets match the LPC845 CMSIS USART_Type struct layout.
+ * Private constants
  *===========================================================================*/
-
-/* --- CFG register (offset 0x000) ---------------------------------------- */
-/** @brief CFG bit 0: enable the USART peripheral. */
-#define USART_CFG_ENABLE            (1u << 0u)
-/** @brief CFG bits [3:2]: data length — 01 = 7 bit, 10 = 8 bit (no, wait) */
-/*
- * UM11029 Table 318 — CFG[3:2] DATALEN:
- *   00 = 7 data bits
- *   01 = 8 data bits  ← 8N1 default
- *   10 = 9 data bits
- */
-#define USART_CFG_DATALEN_7         (0x00u << 2u)
-#define USART_CFG_DATALEN_8         (0x01u << 2u)
-#define USART_CFG_DATALEN_9         (0x02u << 2u)
-/** @brief CFG bits [5:4]: parity. UM11029 Table 318 — CFG[5:4] PARITYSEL. */
-/*
- *   00 = No parity     ← 8N1 default
- *   01 = reserved
- *   10 = Even parity
- *   11 = Odd parity
- */
-#define USART_CFG_PARITY_NONE       (0x00u << 4u)
-#define USART_CFG_PARITY_EVEN       (0x02u << 4u)
-#define USART_CFG_PARITY_ODD        (0x03u << 4u)
-/** @brief CFG bit 6: stop bits. UM11029 Table 318 — CFG[6] STOPLEN. */
-/*
- *   0 = 1 stop bit    ← 8N1 default
- *   1 = 2 stop bits
- */
-#define USART_CFG_STOPLEN_1         (0x00u << 6u)
-#define USART_CFG_STOPLEN_2         (0x01u << 6u)
-
-/* --- STAT register (offset 0x004) --------------------------------------- */
-/** @brief STAT bit 0: RXRDY — receive data available in RXDAT. */
-#define USART_STAT_RXRDY            (1u << 0u)
-/** @brief STAT bit 2: TXRDY — TX data register is ready to accept new data. */
-#define USART_STAT_TXRDY            (1u << 2u)
-/** @brief STAT bit 3: TXIDLE — transmitter and shift register both idle. */
-#define USART_STAT_TXIDLE           (1u << 3u)
-
-/* --- INTENSET register (offset 0x008) ----------------------------------- */
-/** @brief INTENSET bit 0: enable RXRDY interrupt. Write 1 to set. */
-#define USART_INTENSET_RXRDYEN      (1u << 0u)
-/** @brief INTENSET bit 2: enable TXRDY interrupt. Write 1 to set. */
-#define USART_INTENSET_TXRDYEN      (1u << 2u)
-
-/* --- INTENCLR register (offset 0x010) ----------------------------------- */
-/** @brief INTENCLR bit 0: clear RXRDY interrupt enable. Write 1 to clear. */
-#define USART_INTENCLR_RXRDYCLR     (1u << 0u)
-/** @brief INTENCLR bit 2: clear TXRDY interrupt enable. Write 1 to clear. */
-#define USART_INTENCLR_TXRDYCLR     (1u << 2u)
 
 /*===========================================================================*
  * Private constants — SYSCON bit definitions
@@ -173,29 +70,25 @@
  *          Bit 14: UART0, Bit 15: UART1, Bit 16: UART2,
  *          Bit 17: UART3, Bit 18: UART4.
  */
-static const uint8_t s_clk_bit[5u] =
+static const uint8_t s_clk_bit[HAL_UART_ID_COUNT] =
 {
     14u,    /* USART0 */
     15u,    /* USART1 */
     16u,    /* USART2 */
-    17u,    /* USART3 */
-    18u,    /* USART4 */
 };
 
 /**
  * @brief   PRESETCTRL bit positions for each USART peripheral.
  *
- * @details UM11029 Table 50 — PRESETCTRL bit description:
+ * @details UM11029 Table 148 — PRESETCTRL bit description:
  *          Bit 3: UART0, Bit 4: UART1, Bit 5: UART2,
  *          Bit 6: UART3, Bit 7: UART4.
  */
-static const uint8_t s_rst_bit[5u] =
+static const uint8_t s_rst_bit[HAL_UART_ID_COUNT] =
 {
-    3u,     /* USART0 */
-    4u,     /* USART1 */
-    5u,     /* USART2 */
-    6u,     /* USART3 */
-    7u,     /* USART4 */
+    14u,     /* USART0 */
+    15u,     /* USART1 */
+    16u,     /* USART2 */
 };
 
 /**
@@ -205,17 +98,15 @@ static const uint8_t s_rst_bit[5u] =
  *          UART0_IRQ = 3, UART1_IRQ = 4, UART2_IRQ = 5,
  *          UART3_IRQ = 6, UART4_IRQ = 7.
  */
-static const IRQn_Type s_irq[5u] =
+static const IRQn_Type s_irq[HAL_UART_ID_COUNT] =
 {
     USART0_IRQn,    /* HAL_UART_ID_0 */
     USART1_IRQn,    /* HAL_UART_ID_1 */
     USART2_IRQn,    /* HAL_UART_ID_2 */
-    USART3_IRQn,    /* HAL_UART_ID_3 */
-    USART4_IRQn,    /* HAL_UART_ID_4 */
 };
 
 /** @brief Maximum number of UART instances available on the LPC845. */
-#define HAL_UART_LPC845_INSTANCE_COUNT  (5u)
+#define HAL_UART_LPC845_INSTANCE_COUNT  (3u)
 
 /** @brief Oversampling ratio (16× — OSR register value = ratio - 1). */
 #define HAL_UART_OSR_VALUE              (15u)   /* 16× oversampling */
@@ -266,11 +157,9 @@ static hal_uart_instance_t s_instances[HAL_UART_LPC845_INSTANCE_COUNT];
  */
 static USART_Type * const s_regs[HAL_UART_LPC845_INSTANCE_COUNT] =
 {
-    LPC_USART0,     /* HAL_UART_ID_0 — base 0x40064000 */
-    LPC_USART1,     /* HAL_UART_ID_1 — base 0x40068000 */
-    LPC_USART2,     /* HAL_UART_ID_2 — base 0x4006C000 */
-    LPC_USART3,     /* HAL_UART_ID_3 — base 0x40070000 */
-    LPC_USART4,     /* HAL_UART_ID_4 — base 0x40074000 */
+    USART0,     /* HAL_UART_ID_0 — base 0x40064000 */
+    USART1,     /* HAL_UART_ID_1 — base 0x40068000 */
+    USART2,     /* HAL_UART_ID_2 — base 0x4006C000 */
 };
 
 /*===========================================================================*
@@ -287,6 +176,20 @@ static bool is_valid_id(hal_uart_id_t uart_id)
 {
     return ((uint32_t)uart_id < (uint32_t)HAL_UART_LPC845_INSTANCE_COUNT);
 }
+/*===========================================================================*
+ * implementacion propia
+ *===========================================================================*/
+
+
+
+
+
+
+
+
+
+
+
 
 /**
  * @brief   Configure the FRG and BRG for a target baud rate.
@@ -318,18 +221,24 @@ static hal_uart_status_t configure_baud(uint32_t baud_rate)
     {
         return HAL_UART_ERR;
     }
+/* 
 
-    /*
-     * Step 1 — Set UARTCLKDIV = 1 (pass main clock straight to FRG).
-     *          UARTCLKDIV is a global divider shared by all USART instances.
-     *          Writing it here affects all instances; callers are responsible
-     *          for consistency if multiple USARTs run at different rates.
-     *
-     *          UM11029 Table 60 — UARTCLKDIV: bits [7:0], value 0 = disabled.
-     */
-    LPC_SYSCON->UARTCLKDIV = HAL_UART_UARTCLKDIV;
-
-    uart_clk = SystemCoreClock / HAL_UART_UARTCLKDIV;
+    1. If a fractional value is needed to obtain a particular baud rate, program the fractional
+divider. The fractional divider value is the fraction of MULT/DIV. The MULT and DIV
+values are programmed in the FRGCTRL register. The DIV value must be
+programmed with the fixed value of 256.
+FCLK = (FRGINPUTCLK)/(1+(MULT/DIV))
+The following rules apply for MULT and DIV:
+– Always set DIV to 256 by programming the FRGCTRL register with the value of
+0xFF.
+– Set the MULT to any value between 0 and 255.
+2. In asynchronous mode: Configure the baud rate divider BRGVAL in the USARTn BRG
+register. The baud rate divider divides the FCLK clock to create the clock needed to
+produce the required baud rate.
+baud rate = FCLK/((OSRVAL+1) x (BRGVAL+1)).
+BRGVAL = FCLK/((OSRVAL + 1) x baud rate) – 1
+(assumes FCLK >= oversample rate x baud rate)
+*/
 
     /*
      * Step 2 — Compute the integer divisor D.

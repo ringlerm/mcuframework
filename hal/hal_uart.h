@@ -175,8 +175,6 @@ typedef enum
     HAL_UART_ID_0 = 0u,     /**< First UART instance on the target.  */
     HAL_UART_ID_1 = 1u,     /**< Second UART instance on the target. */
     HAL_UART_ID_2 = 2u,     /**< Third UART instance on the target.  */
-    HAL_UART_ID_3 = 3u,     /**< Fourth UART instance on the target. */
-    HAL_UART_ID_4 = 4u,     /**< Fifth UART instance on the target.  */
 } hal_uart_id_t;
 
 /**
@@ -312,34 +310,25 @@ hal_uart_status_t hal_uart_write_byte(hal_uart_id_t   uart_id,
  * @details Copies as many bytes as possible from @p p_data into the TX
  *          circular queue, enables the TXRDY interrupt, and returns.  If the
  *          queue does not have enough free space for all @p length bytes, the
- *          function writes the maximum number that fits and returns
- *          @c HAL_UART_TX_PARTIAL.  The caller can inspect @p *p_written to
- *          determine how many bytes were accepted.
+ *          function don't block or enqueue any bytes; instead it returns HAL_UART_ERR_TX_FULL
  *
- *          When @c HAL_UART_TX_PARTIAL is returned, the bytes that were NOT
- *          accepted have not been modified or consumed; the caller is
- *          responsible for retrying or discarding them.
+ *   
  *
  * @param[in]   uart_id     Peripheral to transmit on.
  * @param[in]   p_data      Pointer to the source buffer.  Must not be NULL.
  * @param[in]   length      Number of bytes to send.  Must be > 0.
- * @param[out]  p_written   Pointer to a variable that receives the number of
- *                          bytes actually enqueued.  Must not be NULL.
- *                          Set to 0 on error.
  *
  * @retval  HAL_UART_OK             All @p length bytes enqueued successfully.
- * @retval  HAL_UART_TX_PARTIAL     Fewer than @p length bytes were enqueued;
  *                                  @p *p_written holds the accepted count.
  * @retval  HAL_UART_ERR_TX_FULL    TX queue was already full; no bytes were
- *                                  enqueued, @p *p_written is 0.
+ *                                  enqueued.
  * @retval  HAL_UART_ERR_INVALID_ID @p uart_id is not available on this target.
  * @retval  HAL_UART_ERR_NOT_INIT   @ref hal_uart_init has not been called.
  * @retval  HAL_UART_ERR_NULL_PTR   @p p_data or @p p_written is NULL.
  */
 hal_uart_status_t hal_uart_write_buf(hal_uart_id_t    uart_id,
                                       const uint8_t *  p_data,
-                                      uint16_t         length,
-                                      uint16_t *       p_written);
+                                      uint16_t         length);
 
 /**
  * @brief   Dequeue a single received byte.
@@ -367,28 +356,22 @@ hal_uart_status_t hal_uart_read_byte(hal_uart_id_t   uart_id,
  *
  * @details Removes up to @p max_length bytes from the RX circular queue and
  *          writes them to @p p_buf in FIFO order.  Stops early if the queue
- *          empties before @p max_length bytes are read.  The actual number
- *          of bytes written is reported via @p *p_read.
+ *          empties before @p max_length bytes are read.
  *
  * @param[in]   uart_id     Peripheral to read from.
  * @param[out]  p_buf       Destination buffer.  Must point to at least
  *                          @p max_length bytes.  Must not be NULL.
  * @param[in]   max_length  Maximum number of bytes to read.  Must be > 0.
- * @param[out]  p_read      Receives the number of bytes actually written to
- *                          @p p_buf.  May be 0 if the queue is empty.
- *                          Must not be NULL.  Set to 0 on error.
  *
  * @retval  HAL_UART_OK             At least one byte was read.
  * @retval  HAL_UART_ERR_RX_EMPTY   RX queue was empty; @p *p_read is 0 and
  *                                  @p p_buf is not modified.
  * @retval  HAL_UART_ERR_INVALID_ID @p uart_id is not available on this target.
  * @retval  HAL_UART_ERR_NOT_INIT   @ref hal_uart_init has not been called.
- * @retval  HAL_UART_ERR_NULL_PTR   @p p_buf or @p p_read is NULL.
  */
 hal_uart_status_t hal_uart_read_buf(hal_uart_id_t   uart_id,
                                      uint8_t *       p_buf,
-                                     uint16_t        max_length,
-                                     uint16_t *      p_read);
+                                     uint16_t        max_length);
 
 /**
  * @brief   Return the number of bytes currently available in the RX queue.
