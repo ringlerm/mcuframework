@@ -100,6 +100,7 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include "circular_queue.h"
 
 /*===========================================================================*
  * Queue size configuration
@@ -352,26 +353,27 @@ hal_uart_status_t hal_uart_read_byte(hal_uart_id_t   uart_id,
                                       uint8_t *       p_byte);
 
 /**
- * @brief   Dequeue multiple received bytes.
+ * @brief   Dequeue a buffer of bytes from the RX circular queue.
  *
- * @details Removes up to @p max_length bytes from the RX circular queue and
- *          writes them to @p p_buf in FIFO order.  Stops early if the queue
- *          empties before @p max_length bytes are read.
+ * @details Copies exactly @p length bytes from the RX circular queue into
+ * @p p_buf and returns. If the queue does not have enough bytes available
+ * to satisfy the requested @p length, the function doesn't block or
+ * dequeue any bytes; instead it returns HAL_UART_ERR_RX_EMPTY.
  *
  * @param[in]   uart_id     Peripheral to read from.
- * @param[out]  p_buf       Destination buffer.  Must point to at least
- *                          @p max_length bytes.  Must not be NULL.
- * @param[in]   max_length  Maximum number of bytes to read.  Must be > 0.
+ * @param[out]  p_buf       Pointer to the destination buffer. Must not be NULL.
+ * @param[in]   length      Number of bytes to read. Must be > 0.
  *
- * @retval  HAL_UART_OK             At least one byte was read.
- * @retval  HAL_UART_ERR_RX_EMPTY   RX queue was empty; @p *p_read is 0 and
- *                                  @p p_buf is not modified.
+ * @retval  HAL_UART_OK             All @p length bytes dequeued successfully.
+ * @retval  HAL_UART_ERR_RX_EMPTY   TX/RX queue did not contain enough bytes;
+ * no bytes were dequeued.
  * @retval  HAL_UART_ERR_INVALID_ID @p uart_id is not available on this target.
  * @retval  HAL_UART_ERR_NOT_INIT   @ref hal_uart_init has not been called.
+ * @retval  HAL_UART_ERR_NULL_PTR   @p p_buf is NULL.
  */
-hal_uart_status_t hal_uart_read_buf(hal_uart_id_t   uart_id,
-                                     uint8_t *       p_buf,
-                                     uint16_t        max_length);
+hal_uart_status_t hal_uart_read_buf(hal_uart_id_t    uart_id,
+                                    uint8_t * p_buf,
+                                    uint16_t         length);
 
 /**
  * @brief   Return the number of bytes currently available in the RX queue.

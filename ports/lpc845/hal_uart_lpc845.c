@@ -63,6 +63,15 @@
  * UM11029 Rev 1.7, Chapter 8 (SYSCON).
  *===========================================================================*/
 
+/** @brief Maximum number of UART instances available on the LPC845. */
+#define HAL_UART_LPC845_INSTANCE_COUNT  (3u)
+
+/** @brief Oversampling ratio (16× — OSR register value = ratio - 1). */
+#define HAL_UART_OSR_VALUE              (15u)   /* 16× oversampling */
+
+/** @brief UARTCLKDIV: divide main clock by 1 before the FRG. */
+#define HAL_UART_UARTCLKDIV             (1u)
+
 /**
  * @brief   SYSAHBCLKCTRL bit positions for each USART peripheral.
  *
@@ -70,11 +79,11 @@
  *          Bit 14: UART0, Bit 15: UART1, Bit 16: UART2,
  *          Bit 17: UART3, Bit 18: UART4.
  */
-static const uint8_t s_clk_bit[HAL_UART_ID_COUNT] =
+static const uint8_t s_clk_bit[HAL_UART_LPC845_INSTANCE_COUNT] =
 {
-    14u,    /* USART0 */
-    15u,    /* USART1 */
-    16u,    /* USART2 */
+    SYSCON_SYSAHBCLKCTRL0_UART0_SHIFT,    /* USART0 */
+    SYSCON_SYSAHBCLKCTRL0_UART1_SHIFT,    /* USART1 */
+    SYSCON_SYSAHBCLKCTRL0_UART2_SHIFT,    /* USART2 */
 };
 
 /**
@@ -84,11 +93,11 @@ static const uint8_t s_clk_bit[HAL_UART_ID_COUNT] =
  *          Bit 3: UART0, Bit 4: UART1, Bit 5: UART2,
  *          Bit 6: UART3, Bit 7: UART4.
  */
-static const uint8_t s_rst_bit[HAL_UART_ID_COUNT] =
+static const uint8_t s_rst_bit[HAL_UART_LPC845_INSTANCE_COUNT] =
 {
-    14u,     /* USART0 */
-    15u,     /* USART1 */
-    16u,     /* USART2 */
+    SYSCON_PRESETCTRL0_UART0_RST_N_SHIFT,     /* USART0 */
+    SYSCON_PRESETCTRL0_UART1_RST_N_SHIFT,     /* USART1 */
+    SYSCON_PRESETCTRL0_UART2_RST_N_SHIFT,     /* USART2 */
 };
 
 /**
@@ -98,21 +107,14 @@ static const uint8_t s_rst_bit[HAL_UART_ID_COUNT] =
  *          UART0_IRQ = 3, UART1_IRQ = 4, UART2_IRQ = 5,
  *          UART3_IRQ = 6, UART4_IRQ = 7.
  */
-static const IRQn_Type s_irq[HAL_UART_ID_COUNT] =
+static const IRQn_Type s_irq[HAL_UART_LPC845_INSTANCE_COUNT] =
 {
     USART0_IRQn,    /* HAL_UART_ID_0 */
     USART1_IRQn,    /* HAL_UART_ID_1 */
     USART2_IRQn,    /* HAL_UART_ID_2 */
 };
 
-/** @brief Maximum number of UART instances available on the LPC845. */
-#define HAL_UART_LPC845_INSTANCE_COUNT  (3u)
 
-/** @brief Oversampling ratio (16× — OSR register value = ratio - 1). */
-#define HAL_UART_OSR_VALUE              (15u)   /* 16× oversampling */
-
-/** @brief UARTCLKDIV: divide main clock by 1 before the FRG. */
-#define HAL_UART_UARTCLKDIV             (1u)
 
 /*===========================================================================*
  * Private types
@@ -181,126 +183,6 @@ static bool is_valid_id(hal_uart_id_t uart_id)
  *===========================================================================*/
 
 
-
-
-
-
-
-
-
-
-
-
-/**
- * @brief   Configure the FRG and BRG for a target baud rate.
- *
- * @details Uses 16× oversampling (OSR = 15) and UARTCLKDIV = 1.
- *
- *          Algorithm (UM11029 §13.3):
- *          1. UARTclk = SystemCoreClock / UARTCLKDIV  (= SystemCoreClock)
- *          2. D = UARTclk / (baud_rate × 16)  — ideal integer divisor
- *          3. BRG = D - 1
- *          4. Fractional adjustment:
- *             FRGDIV  = 0xFF (denominator fixed at 256)
- *             FRGMULT = round(UARTclk * 256 / (baud_rate * 16 * D)) - 256
- *             The FRG output clock = UARTclk * 256 / (256 + FRGMULT)
- *             which is then divided by (BRG+1)*(OSR+1) to yield the baud.
- *
- * @param[in]   baud_rate   Desired baud rate in bps.
- *
- * @retval  HAL_UART_OK   Configuration applied.
- * @retval  HAL_UART_ERR  Baud rate cannot be achieved (clock too low).
- */
-static hal_uart_status_t configure_baud(uint32_t baud_rate)
-{
-    uint32_t uart_clk;
-    uint32_t d;
-    uint32_t frg_mult;
-
-    if (baud_rate == 0u)
-    {
-        return HAL_UART_ERR;
-    }
-/* 
-
-    1. If a fractional value is needed to obtain a particular baud rate, program the fractional
-divider. The fractional divider value is the fraction of MULT/DIV. The MULT and DIV
-values are programmed in the FRGCTRL register. The DIV value must be
-programmed with the fixed value of 256.
-FCLK = (FRGINPUTCLK)/(1+(MULT/DIV))
-The following rules apply for MULT and DIV:
-– Always set DIV to 256 by programming the FRGCTRL register with the value of
-0xFF.
-– Set the MULT to any value between 0 and 255.
-2. In asynchronous mode: Configure the baud rate divider BRGVAL in the USARTn BRG
-register. The baud rate divider divides the FCLK clock to create the clock needed to
-produce the required baud rate.
-baud rate = FCLK/((OSRVAL+1) x (BRGVAL+1)).
-BRGVAL = FCLK/((OSRVAL + 1) x baud rate) – 1
-(assumes FCLK >= oversample rate x baud rate)
-*/
-
-    /*
-     * Step 2 — Compute the integer divisor D.
-     *
-     *          D = uart_clk / (baud_rate * (OSR+1))
-     *            = uart_clk / (baud_rate * 16)
-     *
-     *          D must be >= 1.
-     */
-    d = uart_clk / (baud_rate * (HAL_UART_OSR_VALUE + 1u));
-
-    if (d == 0u)
-    {
-        return HAL_UART_ERR;    /* Clock too slow for requested baud rate. */
-    }
-
-    /*
-     * Step 3 — Configure the FRG.
-     *
-     *          FRGDIV  = 0xFF  → denominator = 256 (fixed by design).
-     *          FRGMULT = M     → FRG output = uart_clk * 256 / (256 + M).
-     *
-     *          We want FRG output such that:
-     *              FRG_out / ((BRG+1) * (OSR+1)) = baud_rate
-     *          ⟹  FRG_out = baud_rate * d * 16
-     *
-     *          From FRG_out = uart_clk * 256 / (256 + M):
-     *              256 + M = uart_clk * 256 / FRG_out
-     *              M = (uart_clk * 256 / (baud_rate * d * 16)) - 256
-     *
-     *          Using integer arithmetic (no FPU):
-     *              numerator   = uart_clk * 256
-     *              denominator = baud_rate * d * (OSR+1)
-     *              M = numerator / denominator - 256
-     *
-     *          M must be in [0, 255]; clamp to valid range.
-     *
-     *          UM11029 Table 68 — UARTFRGDIV, Table 69 — UARTFRGMULT.
-     */
-    LPC_SYSCON->UARTFRGDIV = 0xFFu;
-
-    frg_mult = ((uart_clk * 256u) / (baud_rate * d * (HAL_UART_OSR_VALUE + 1u)))
-               - 256u;
-
-    if (frg_mult > 255u)
-    {
-        frg_mult = 255u;    /* Clamp — slight baud error, still operational. */
-    }
-
-    LPC_SYSCON->UARTFRGMULT = frg_mult;
-
-    /*
-     * Step 4 — Write BRG and OSR to every instance that is being initialised.
-     *          The caller writes these after calling this function because only
-     *          the specific peripheral's registers need updating, not all five.
-     *          This function only touches the global SYSCON FRG registers.
-     *          BRG and OSR are set per-instance in hal_uart_init.
-     */
-
-    return HAL_UART_OK;
-}
-
 /**
  * @brief   Build the CFG register value for a given frame configuration.
  *
@@ -314,21 +196,21 @@ static uint32_t build_cfg(const hal_uart_config_t * p_config)
     /* Data bits */
     if (p_config == NULL)
     {
-        cfg |= USART_CFG_DATALEN_8;
+        cfg |= USART_CFG_DATALEN(1u);
     }
     else
     {
         switch (p_config->data_bits)
         {
             case HAL_UART_DATABITS_7:
-                cfg |= USART_CFG_DATALEN_7;
+                cfg |= USART_CFG_DATALEN(0u);
                 break;
             case HAL_UART_DATABITS_9:
-                cfg |= USART_CFG_DATALEN_9;
+                cfg |= USART_CFG_DATALEN(2u);
                 break;
             case HAL_UART_DATABITS_8: /* fall-through */
             default:
-                cfg |= USART_CFG_DATALEN_8;
+                cfg |= USART_CFG_DATALEN(1u);
                 break;
         }
 
@@ -336,25 +218,25 @@ static uint32_t build_cfg(const hal_uart_config_t * p_config)
         switch (p_config->parity)
         {
             case HAL_UART_PARITY_EVEN:
-                cfg |= USART_CFG_PARITY_EVEN;
+                cfg |= USART_CFG_PARITYSEL(0b10);
                 break;
             case HAL_UART_PARITY_ODD:
-                cfg |= USART_CFG_PARITY_ODD;
+                cfg |= USART_CFG_PARITYSEL(0b11);
                 break;
             case HAL_UART_PARITY_NONE: /* fall-through */
             default:
-                cfg |= USART_CFG_PARITY_NONE;
+                cfg |= USART_CFG_PARITYSEL(0b00);
                 break;
         }
 
         /* Stop bits */
         if (p_config->stop_bits == HAL_UART_STOPBITS_2)
         {
-            cfg |= USART_CFG_STOPLEN_2;
+            cfg |= USART_CFG_STOPLEN(1u);
         }
         else
         {
-            cfg |= USART_CFG_STOPLEN_1;
+            cfg |= USART_CFG_STOPLEN(0u);
         }
     }
 
@@ -380,7 +262,7 @@ static void uart_isr_common(uint32_t idx)
     uint8_t                     byte;
 
     /* --- RX path --------------------------------------------------------- */
-    if ((p_regs->STAT & USART_STAT_RXRDY) != 0u)
+    if ((p_regs->STAT & USART_STAT_RXRDY_MASK) != 0u)
     {
         /*
          * Read RXDAT to clear the RXRDY flag.
@@ -396,7 +278,7 @@ static void uart_isr_common(uint32_t idx)
     }
 
     /* --- TX path --------------------------------------------------------- */
-    if ((p_regs->STAT & USART_STAT_TXRDY) != 0u)
+    if ((p_regs->STAT & USART_STAT_TXRDY_MASK) != 0u)
     {
         /*
          * Check whether TXRDY interrupt is actually enabled before acting.
@@ -406,7 +288,7 @@ static void uart_isr_common(uint32_t idx)
          *
          * UM11029 §18.6.7 — INTSTAT: mirrors INTENSET masked with STAT.
          */
-        if ((p_regs->INTENSET & USART_INTENSET_TXRDYEN) != 0u)
+        if ((p_regs->INTENSET & USART_INTENSET_TXIDLEEN_MASK) != 0u)
         {
             if (cqueue_pop(&p_inst->tx_queue, &byte) == CQUEUE_OK)
             {
@@ -421,7 +303,7 @@ static void uart_isr_common(uint32_t idx)
                  * INTENSET without affecting any other interrupt enables.
                  * UM11029 §18.6.4 — INTENCLR.
                  */
-                p_regs->INTENCLR = USART_INTENCLR_TXRDYCLR;
+                p_regs->INTENCLR = USART_INTENCLR_TXRDYCLR(1);
             }
         }
     }
@@ -480,6 +362,7 @@ void USART4_IRQHandler(void)
  * Public API — implementation
  *===========================================================================*/
 
+//REVISADO
 hal_uart_status_t hal_uart_init(hal_uart_id_t uart_id, uint32_t baud_rate)
 {
     hal_uart_instance_t *   p_inst;
@@ -497,27 +380,16 @@ hal_uart_status_t hal_uart_init(hal_uart_id_t uart_id, uint32_t baud_rate)
     p_inst = &s_instances[idx];
     p_regs = s_regs[idx];
 
-    /*
-     * Step 1 — Disable NVIC for this USART while reconfiguring.
-     *          Prevents spurious interrupts during the reconfiguration window.
-     */
     NVIC_DisableIRQ(s_irq[idx]);
 
-    /*
-     * Step 2 — Disable the peripheral and clear its interrupt enables.
-     *          Writing zero to CFG disables the USART and allows register
-     *          writes to BRG, OSR, etc.
-     *          UM11029 §18.6.1 — CFG: registers can only be written while
-     *          ENABLE = 0.
-     */
-    p_regs->CFG      = 0u;
-    p_regs->INTENCLR = USART_INTENCLR_RXRDYCLR | USART_INTENCLR_TXRDYCLR;
+    p_regs->INTENCLR = 0xFFFFFFFFu;   /* Disable all USART interrupts. */
+    p_regs->CFG      = 0u;  /* Disable USART (clear ENABLE bit) and reset other settings to default. */
 
     /*
      * Step 3 — Enable the USART peripheral clock via SYSAHBCLKCTRL.
      *          UM11029 Table 54.
      */
-    LPC_SYSCON->SYSAHBCLKCTRL |= (1u << s_clk_bit[idx]);
+    SYSCON->SYSAHBCLKCTRL0 |= (1u << s_clk_bit[idx]);
 
     /*
      * Step 4 — Assert then deassert reset for the USART peripheral.
@@ -525,21 +397,9 @@ hal_uart_status_t hal_uart_init(hal_uart_id_t uart_id, uint32_t baud_rate)
      *                                         1 = reset de-asserted.
      *          Sequence: clear bit (assert reset) → set bit (release reset).
      */
-    LPC_SYSCON->PRESETCTRL &= ~(1u << s_rst_bit[idx]);
-    LPC_SYSCON->PRESETCTRL |=  (1u << s_rst_bit[idx]);
+    SYSCON->PRESETCTRL0 &= ~(1u << s_rst_bit[idx]);
+    SYSCON->PRESETCTRL0 |=  (1u << s_rst_bit[idx]);
 
-    /*
-     * Step 5 — Configure the global FRG and UARTCLKDIV for the baud rate.
-     *          The FRG is shared by all USART instances; this limits mixed
-     *          baud rate operation.  An application needing different baud
-     *          rates on multiple USARTs must manage the FRG externally.
-     */
-    status = configure_baud(baud_rate);
-
-    if (status != HAL_UART_OK)
-    {
-        return status;
-    }
 
     /*
      * Step 6 — Set OSR (oversampling) and BRG (baud rate generator).
@@ -556,7 +416,11 @@ hal_uart_status_t hal_uart_init(hal_uart_id_t uart_id, uint32_t baud_rate)
      */
     p_regs->OSR = HAL_UART_OSR_VALUE;
 
-    d = (SystemCoreClock / HAL_UART_UARTCLKDIV)
+    //baud rate = FCLK/((OSRVAL+1) x (BRGVAL+1)).
+    //BRGVAL = FCLK/((OSRVAL + 1) x baud rate) – 1
+    //(assumes FCLK  oversample rate x baud rate)
+
+    d = (CLK_HZ / HAL_UART_UARTCLKDIV)
         / (baud_rate * (HAL_UART_OSR_VALUE + 1u));
 
     if (d == 0u)
@@ -593,13 +457,13 @@ hal_uart_status_t hal_uart_init(hal_uart_id_t uart_id, uint32_t baud_rate)
      *          Once ENABLE = 1, the USART begins sampling the RX pin.
      *          UM11029 §18.6.1 — CFG bit 0.
      */
-    p_regs->CFG |= USART_CFG_ENABLE;
+    p_regs->CFG |= USART_CFG_ENABLE(1);
 
     /*
      * Step 10 — Enable RXRDY interrupt and set initialised flag.
      *           TXRDY interrupt is left disabled until bytes are pushed.
      */
-    p_regs->INTENSET = USART_INTENSET_RXRDYEN;
+    p_regs->INTENSET = USART_INTENSET_RXRDYEN(1);
 
     p_inst->initialised = true;
 
@@ -616,7 +480,7 @@ hal_uart_status_t hal_uart_init(hal_uart_id_t uart_id, uint32_t baud_rate)
 }
 
 /* -------------------------------------------------------------------------- */
-
+//REVISADO
 hal_uart_status_t hal_uart_set_config(hal_uart_id_t           uart_id,
                                        const hal_uart_config_t * p_config)
 {
@@ -660,7 +524,7 @@ hal_uart_status_t hal_uart_set_config(hal_uart_id_t           uart_id,
      */
 
     /* Wait for TX idle (TXIDLE bit in STAT). */
-    while ((p_regs->STAT & USART_STAT_TXIDLE) == 0u)
+    while ((p_regs->STAT & USART_STAT_TXIDLE_MASK) == 0u)
     {
         /* spin */
     }
@@ -670,7 +534,7 @@ hal_uart_status_t hal_uart_set_config(hal_uart_id_t           uart_id,
     /* Preserve ENABLE=0, rewrite CFG with new format. */
     cfg = build_cfg(p_config);
     p_regs->CFG = cfg;              /* ENABLE=0, new format bits. */
-    p_regs->CFG = cfg | USART_CFG_ENABLE;
+    p_regs->CFG = cfg | USART_CFG_ENABLE(1);  /* ENABLE=1, new format bits. */
 
     NVIC_EnableIRQ(s_irq[idx]);
 
@@ -678,7 +542,7 @@ hal_uart_status_t hal_uart_set_config(hal_uart_id_t           uart_id,
 }
 
 /* -------------------------------------------------------------------------- */
-
+//REVISADO
 hal_uart_status_t hal_uart_write_byte(hal_uart_id_t uart_id, uint8_t byte)
 {
     hal_uart_instance_t *   p_inst;
@@ -716,29 +580,20 @@ hal_uart_status_t hal_uart_write_byte(hal_uart_id_t uart_id, uint8_t byte)
      * Writing 1 to INTENSET bit 2 is idempotent if already enabled.
      * UM11029 §18.6.3 — INTENSET.
      */
-    p_inst->p_regs->INTENSET = USART_INTENSET_TXRDYEN;
+    p_inst->p_regs->INTENSET = USART_INTENSET_TXRDYEN(1);
 
     return HAL_UART_OK;
 }
 
 /* -------------------------------------------------------------------------- */
-
+//REVISADO
 hal_uart_status_t hal_uart_write_buf(hal_uart_id_t    uart_id,
-                                      const uint8_t *  p_data,
-                                      uint16_t         length,
-                                      uint16_t *       p_written)
+                                     const uint8_t * p_data,
+                                     uint16_t         length)
 {
-    hal_uart_instance_t *   p_inst;
+    hal_uart_instance_t * p_inst;
     uint32_t                idx;
     uint16_t                i;
-    cqueue_status_t         q_status;
-    hal_uart_status_t       ret;
-
-    /* Initialise output parameter conservatively. */
-    if (p_written != NULL)
-    {
-        *p_written = 0u;
-    }
 
     if (!is_valid_id(uart_id))
     {
@@ -753,7 +608,7 @@ hal_uart_status_t hal_uart_write_buf(hal_uart_id_t    uart_id,
         return HAL_UART_ERR_NOT_INIT;
     }
 
-    if ((p_data == NULL) || (p_written == NULL))
+    if (p_data == NULL)
     {
         return HAL_UART_ERR_NULL_PTR;
     }
@@ -763,41 +618,27 @@ hal_uart_status_t hal_uart_write_buf(hal_uart_id_t    uart_id,
         return HAL_UART_OK;
     }
 
-    ret = HAL_UART_OK;
+    /* * Comprobación "Todo o Nada" usando los miembros del struct cqueue_t.
+     * Espacio disponible = Capacidad Máxima - Elementos Actuales
+     */
+    if (length > (p_inst->tx_queue.capacity - p_inst->tx_queue.count))
+    {
+        return HAL_UART_ERR_TX_FULL;
+    }
 
+    /* En este punto está garantizado que hay espacio para todo el bloque */
     for (i = 0u; i < length; i++)
     {
-        q_status = cqueue_push(&p_inst->tx_queue, &p_data[i]);
-
-        if (q_status == CQUEUE_FULL)
-        {
-            if (i == 0u)
-            {
-                ret = HAL_UART_ERR_TX_FULL;
-            }
-            else
-            {
-                ret = HAL_UART_TX_PARTIAL;
-            }
-            break;
-        }
+        (void)cqueue_push(&p_inst->tx_queue, &p_data[i]);
     }
 
-    *p_written = i;
+    /* Activamos la interrupción de transmisión ya que hay datos en la cola */
+    p_inst->p_regs->INTENSET = USART_INTENSET_TXRDYEN(1);
 
-    if (i > 0u)
-    {
-        /*
-         * At least one byte was enqueued — enable TXRDY interrupt.
-         */
-        p_inst->p_regs->INTENSET = USART_INTENSET_TXRDYEN;
-    }
-
-    return ret;
+    return HAL_UART_OK;
 }
-
 /* -------------------------------------------------------------------------- */
-
+//REVISADO
 hal_uart_status_t hal_uart_read_byte(hal_uart_id_t uart_id, uint8_t * p_byte)
 {
     hal_uart_instance_t *   p_inst;
@@ -834,20 +675,14 @@ hal_uart_status_t hal_uart_read_byte(hal_uart_id_t uart_id, uint8_t * p_byte)
 
 /* -------------------------------------------------------------------------- */
 
+//REVISADO
 hal_uart_status_t hal_uart_read_buf(hal_uart_id_t   uart_id,
-                                     uint8_t *       p_buf,
-                                     uint16_t        max_length,
-                                     uint16_t *      p_read)
+                                     uint8_t * p_buf,
+                                     uint16_t        length)
 {
-    hal_uart_instance_t *   p_inst;
+    hal_uart_instance_t * p_inst;
     uint32_t                idx;
     uint16_t                i;
-    cqueue_status_t         q_status;
-
-    if (p_read != NULL)
-    {
-        *p_read = 0u;
-    }
 
     if (!is_valid_id(uart_id))
     {
@@ -862,38 +697,35 @@ hal_uart_status_t hal_uart_read_buf(hal_uart_id_t   uart_id,
         return HAL_UART_ERR_NOT_INIT;
     }
 
-    if ((p_buf == NULL) || (p_read == NULL))
+    if (p_buf == NULL)
     {
         return HAL_UART_ERR_NULL_PTR;
     }
 
-    if (max_length == 0u)
+    if (length == 0u)
     {
         return HAL_UART_OK;
     }
 
-    for (i = 0u; i < max_length; i++)
-    {
-        q_status = cqueue_pop(&p_inst->rx_queue, &p_buf[i]);
-
-        if (q_status == CQUEUE_EMPTY)
-        {
-            break;
-        }
-    }
-
-    *p_read = i;
-
-    if (i == 0u)
+    /* * Comprobación "Todo o Nada" usando la función oficial de la API.
+     * Si la cantidad de elementos disponibles es menor a la requerida, abortamos.
+     */
+    if (cqueue_count(&p_inst->rx_queue) < length)
     {
         return HAL_UART_ERR_RX_EMPTY;
+    }
+
+    /* En este punto está garantizado que hay suficientes bytes en la cola */
+    for (i = 0u; i < length; i++)
+    {
+        (void)cqueue_pop(&p_inst->rx_queue, &p_buf[i]);
     }
 
     return HAL_UART_OK;
 }
 
 /* -------------------------------------------------------------------------- */
-
+//REVISADO
 uint16_t hal_uart_rx_available(hal_uart_id_t uart_id)
 {
     uint32_t idx;
@@ -914,7 +746,7 @@ uint16_t hal_uart_rx_available(hal_uart_id_t uart_id)
 }
 
 /* -------------------------------------------------------------------------- */
-
+//REVISADO
 uint16_t hal_uart_tx_free(hal_uart_id_t uart_id)
 {
     uint32_t    idx;
@@ -938,7 +770,7 @@ uint16_t hal_uart_tx_free(hal_uart_id_t uart_id)
 }
 
 /* -------------------------------------------------------------------------- */
-
+//REVISADO
 hal_uart_status_t hal_uart_flush_rx(hal_uart_id_t uart_id)
 {
     uint32_t idx;
@@ -961,7 +793,7 @@ hal_uart_status_t hal_uart_flush_rx(hal_uart_id_t uart_id)
 }
 
 /* -------------------------------------------------------------------------- */
-
+//REVISADO
 hal_uart_status_t hal_uart_flush_tx(hal_uart_id_t uart_id)
 {
     uint32_t    idx;
@@ -994,7 +826,7 @@ hal_uart_status_t hal_uart_flush_tx(hal_uart_id_t uart_id)
      * transmitted completely.  This is by design and documented in
      * hal_uart.h.
      */
-    p_regs->INTENCLR = USART_INTENCLR_TXRDYCLR;
+    p_regs->INTENCLR = USART_INTENCLR_TXRDYCLR(1);
 
     (void)cqueue_flush(&s_instances[idx].tx_queue);
 
