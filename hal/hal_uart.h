@@ -101,6 +101,8 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "circular_queue.h"
+#include "target.h"
+#include "hal/hal_gpio.h"
 
 /*===========================================================================*
  * Queue size configuration
@@ -230,6 +232,77 @@ typedef struct
 /*===========================================================================*
  * Public API
  *===========================================================================*/
+
+/**
+ * @brief Configura el pin físico para la señal de transmisión (TX) de una UART.
+ *
+ * Esta función calcula el índice global del pin basándose en su puerto y número, 
+ * valida que esté en el rango soportado por la Matriz de Conmutación (SWM), habilita 
+ * los relojes correspondientes y rutea la señal de salida TX de la UART seleccionada.
+ *
+ * @param[in] uart_id Identificador de la instancia UART a configurar (ej. HAL_UART_ID_0).
+ * @param[in] pin_tx  Estructura con el puerto y pin físico asignados a la transmisión.
+ *
+ * @return hal_uart_status_t Estado del resultado de la operación:
+ * - HAL_UART_OK: Configuración realizada con éxito.
+ * - HAL_UART_ERR_INVALID_ID: El ID de la UART provisto no es válido.
+ * - HAL_UART_ERR: El pin especificado excede el rango físico permitido (0 a 53).
+ */
+hal_uart_status_t hal_uart_setpin_tx(hal_uart_id_t uart_id, hal_gpio_pin_t pin_tx);
+
+/**
+ * @brief Configura el pin físico para la señal de recepción (RX) de una UART.
+ *
+ * Esta función calcula el índice global del pin basándose en su puerto y número, 
+ * valida que esté en el rango soportado por la Matriz de Conmutación (SWM), habilita 
+ * los relojes correspondientes y rutea la señal de entrada RX hacia la UART seleccionada.
+ *
+ * @param[in] uart_id Identificador de la instancia UART a configurar (ej. HAL_UART_ID_0).
+ * @param[in] pin_rx  Estructura con el puerto y pin físico asignados a la recepción.
+ *
+ * @return hal_uart_status_t Estado del resultado de la operación:
+ * - HAL_UART_OK: Configuración realizada con éxito.
+ * - HAL_UART_ERR_INVALID_ID: El ID de la UART provisto no es válido.
+ * - HAL_UART_ERR: El pin especificado excede el rango físico permitido (0 a 53).
+ */
+hal_uart_status_t hal_uart_setpin_rx(hal_uart_id_t uart_id, hal_gpio_pin_t pin_rx);
+
+/**
+ * @brief Configura el pin físico para la señal de control de flujo Request to Send (RTS) de una UART.
+ *
+ * Configura la salida de hardware RTS para el control de flujo de la UART seleccionada.
+ *
+ * @note Dependiendo de la instancia de UART elegida, esta función impactará diferentes 
+ * registros de la Switch Matrix. Por ejemplo, UART0 y UART1 mapean RTS en 
+ * PINASSIGN0 y PINASSIGN1 respectivamente, mientras que UART2 lo hace en PINASSIGN3.
+ *
+ * @param[in] uart_id Identificador de la instancia UART a configurar (ej. HAL_UART_ID_0).
+ * @param[in] pin_rts Estructura con el puerto y pin físico asignados a la señal RTS.
+ *
+ * @return hal_uart_status_t Estado del resultado de la operación:
+ * - HAL_UART_OK: Configuración realizada con éxito.
+ * - HAL_UART_ERR_INVALID_ID: El ID de la UART provisto no es válido.
+ * - HAL_UART_ERR: El pin especificado excede el rango físico permitido (0 a 53).
+ */
+hal_uart_status_t hal_uart_setpin_rts(hal_uart_id_t uart_id, hal_gpio_pin_t pin_rts);
+
+/**
+ * @brief Configura el pin físico para la señal de control de flujo Clear to Send (CTS) de una UART.
+ *
+ * Configura la entrada de hardware CTS para el control de flujo de la UART seleccionada.
+ *
+ * @note Al igual que con RTS, los registros asignados varían según la instancia de hardware:
+ * UART0 utiliza PINASSIGN0, UART1 utiliza PINASSIGN2 y UART2 utiliza PINASSIGN3.
+ *
+ * @param[in] uart_id Identificador de la instancia UART a configurar (ej. HAL_UART_ID_0).
+ * @param[in] pin_cts Estructura con el puerto y pin físico asignados a la señal CTS.
+ *
+ * @return hal_uart_status_t Estado del resultado de la operación:
+ * - HAL_UART_OK: Configuración realizada con éxito.
+ * - HAL_UART_ERR_INVALID_ID: El ID de la UART provisto no es válido.
+ * - HAL_UART_ERR: El pin especificado excede el rango físico permitido (0 a 53).
+ */
+hal_uart_status_t hal_uart_setpin_cts(hal_uart_id_t uart_id, hal_gpio_pin_t pin_cts);
 
 /**
  * @brief   Initialise a UART peripheral and its associated queues.

@@ -183,6 +183,8 @@ static bool is_valid_id(hal_uart_id_t uart_id)
  *===========================================================================*/
 
 
+
+
 /**
  * @brief   Build the CFG register value for a given frame configuration.
  *
@@ -361,6 +363,262 @@ void USART4_IRQHandler(void)
 /*===========================================================================*
  * Public API — implementation
  *===========================================================================*/
+
+/**
+ * @brief Configura el pin físico para la señal de transmisión (TX) de una UART.
+ */
+hal_uart_status_t hal_uart_setpin_tx(hal_uart_id_t uart_id, hal_gpio_pin_t pin_tx)
+{
+    /* Calcula el índice global del pin linealizando el puerto y el pin (Puerto * 32 + Pin) */
+    uint32_t idx_pin = pin_tx.pin + (pin_tx.port * 32);
+    
+    /* Validación de límites del pin físico dentro del rango de la Switch Matrix (SWM) */
+    if(idx_pin > 53u) /* SWM soporta los números de pin 0..53 (P0_0..P0_31, P1_0..P1_21) */
+    {
+        return HAL_UART_ERR;
+    }
+    
+    /* Validación de la existencia del ID de la UART solicitada */
+    if (!is_valid_id(uart_id))
+    {
+        return HAL_UART_ERR_INVALID_ID;
+    }
+    
+    /* --- Habilitación de Periférico SWM --- */
+    /* Habilita el reloj (Clock) para el bloque SWM en el System Control */
+    SYSCON->SYSAHBCLKCTRL0 |= (1u << SYSCON_SYSAHBCLKCTRL0_SWM_SHIFT);
+    /* Aplica un reset de hardware al bloque SWM (asertar reset) */
+    SYSCON->PRESETCTRL0 &= ~(1u << SYSCON_PRESETCTRL0_SWM_RST_N_SHIFT);
+    /* Libera el reset del bloque SWM para permitir su operación (deasertar reset) */
+    SYSCON->PRESETCTRL0 |=  (1u << SYSCON_PRESETCTRL0_SWM_RST_N_SHIFT);
+    
+    /* --- Asignación del Pin en la Switch Matrix --- */
+    switch (uart_id)
+    {
+        case HAL_UART_ID_0:
+            /* Limpia la configuración previa de USART0_TXD en PINASSIGN0 */
+            SWM0->PINASSIGN.PINASSIGN0 &= ~SWM_PINASSIGN0_U0_TXD_O_MASK;
+            /* Asigna el nuevo pin mapeado a la señal USART0_TXD */
+            SWM0->PINASSIGN.PINASSIGN0 |= SWM_PINASSIGN0_U0_TXD_O(idx_pin);
+            return HAL_UART_OK;
+            break;
+
+        case HAL_UART_ID_1:
+            /* Limpia la configuración previa de USART1_TXD en PINASSIGN1 */
+            SWM0->PINASSIGN.PINASSIGN1 &= ~SWM_PINASSIGN1_U1_TXD_O_MASK;
+            /* Asigna el nuevo pin mapeado a la señal USART1_TXD */
+            SWM0->PINASSIGN.PINASSIGN1 |= SWM_PINASSIGN1_U1_TXD_O(idx_pin);
+            return HAL_UART_OK;
+            break;
+
+        case HAL_UART_ID_2:
+            /* Limpia la configuración previa de USART2_TXD en PINASSIGN2 */
+            SWM0->PINASSIGN.PINASSIGN2 &= ~SWM_PINASSIGN2_U2_TXD_O_MASK;
+            /* Asigna el nuevo pin mapeado a la señal USART2_TXD */
+            SWM0->PINASSIGN.PINASSIGN2 |= SWM_PINASSIGN2_U2_TXD_O(idx_pin);
+            return HAL_UART_OK;
+            break;
+
+        default:
+            return HAL_UART_ERR_INVALID_ID;
+            break;
+    }
+
+    return HAL_UART_ERR; /* Retorno de seguridad por ID de UART o Pin inválido. */
+}
+
+/**
+ * @brief Configura el pin físico para la señal de recepción (RX) de una UART.
+ */
+hal_uart_status_t hal_uart_setpin_rx(hal_uart_id_t uart_id, hal_gpio_pin_t pin_rx)
+{
+    /* Calcula el índice global del pin linealizando el puerto y el pin (Puerto * 32 + Pin) */
+    uint32_t idx_pin = pin_rx.pin + (pin_rx.port * 32);
+    
+    /* Validación de límites del pin físico dentro del rango de la Switch Matrix (SWM) */
+    if(idx_pin > 53u) /* SWM soporta los números de pin 0..53 (P0_0..P0_31, P1_0..P1_21) */
+    {
+        return HAL_UART_ERR;
+    }
+    
+    /* Validación de la existencia del ID de la UART solicitada */
+    if (!is_valid_id(uart_id))
+    {
+        return HAL_UART_ERR_INVALID_ID;
+    }
+    
+    /* --- Habilitación de Periférico SWM --- */
+    /* Habilita el reloj (Clock) para el bloque SWM en el System Control */
+    SYSCON->SYSAHBCLKCTRL0 |= (1u << SYSCON_SYSAHBCLKCTRL0_SWM_SHIFT);
+    /* Aplica un reset de hardware al bloque SWM (asertar reset) */
+    SYSCON->PRESETCTRL0 &= ~(1u << SYSCON_PRESETCTRL0_SWM_RST_N_SHIFT);
+    /* Libera el reset del bloque SWM para permitir su operación (deasertar reset) */
+    SYSCON->PRESETCTRL0 |=  (1u << SYSCON_PRESETCTRL0_SWM_RST_N_SHIFT);
+    
+    /* --- Asignación del Pin en la Switch Matrix --- */
+    switch (uart_id)
+    {
+        case HAL_UART_ID_0:
+            /* Limpia la configuración previa de USART0_RXD en PINASSIGN0 */
+            SWM0->PINASSIGN.PINASSIGN0 &= ~SWM_PINASSIGN0_U0_RXD_I_MASK;
+            /* Asigna el nuevo pin mapeado a la señal USART0_RXD */
+            SWM0->PINASSIGN.PINASSIGN0 |= SWM_PINASSIGN0_U0_RXD_I(idx_pin);
+            return HAL_UART_OK;
+            break;
+
+        case HAL_UART_ID_1:
+            /* Limpia la configuración previa de USART1_RXD en PINASSIGN1 */
+            SWM0->PINASSIGN.PINASSIGN1 &= ~SWM_PINASSIGN1_U1_RXD_I_MASK;
+            /* Asigna el nuevo pin mapeado a la señal USART1_RXD */
+            SWM0->PINASSIGN.PINASSIGN1 |= SWM_PINASSIGN1_U1_RXD_I(idx_pin);
+            return HAL_UART_OK;
+            break;
+
+        case HAL_UART_ID_2:
+            /* Limpia la configuración previa de USART2_RXD en PINASSIGN2 */
+            SWM0->PINASSIGN.PINASSIGN2 &= ~SWM_PINASSIGN2_U2_RXD_I_MASK;
+            /* Asigna el nuevo pin mapeado a la señal USART2_RXD */
+            SWM0->PINASSIGN.PINASSIGN2 |= SWM_PINASSIGN2_U2_RXD_I(idx_pin);
+            return HAL_UART_OK;
+            break;
+
+        default:
+            return HAL_UART_ERR_INVALID_ID;
+            break;
+    }
+
+    return HAL_UART_ERR; /* Retorno de seguridad por ID de UART o Pin inválido. */
+}
+
+/**
+ * @brief Configura el pin físico para la señal de control de flujo Request to Send (RTS) de una UART.
+ */
+hal_uart_status_t hal_uart_setpin_rts(hal_uart_id_t uart_id, hal_gpio_pin_t pin_rts)
+{
+    /* Calcula el índice global del pin linealizando el puerto y el pin (Puerto * 32 + Pin) */
+    uint32_t idx_pin = pin_rts.pin + (pin_rts.port * 32);
+    
+    /* Validación de límites del pin físico dentro del rango de la Switch Matrix (SWM) */
+    if(idx_pin > 53u) /* SWM soporta los números de pin 0..53 (P0_0..P0_31, P1_0..P1_21) */
+    {
+        return HAL_UART_ERR;
+    }
+    
+    /* Validación de la existencia del ID de la UART solicitada */
+    if (!is_valid_id(uart_id))
+    {
+        return HAL_UART_ERR_INVALID_ID;
+    }
+    
+    /* --- Habilitación de Periférico SWM --- */
+    /* Habilita el reloj (Clock) para el bloque SWM en el System Control */
+    SYSCON->SYSAHBCLKCTRL0 |= (1u << SYSCON_SYSAHBCLKCTRL0_SWM_SHIFT);
+    /* Aplica un reset de hardware al bloque SWM (asertar reset) */
+    SYSCON->PRESETCTRL0 &= ~(1u << SYSCON_PRESETCTRL0_SWM_RST_N_SHIFT);
+    /* Libera el reset del bloque SWM para permitir su operación (deasertar reset) */
+    SYSCON->PRESETCTRL0 |=  (1u << SYSCON_PRESETCTRL0_SWM_RST_N_SHIFT);
+    
+    /* --- Asignación del Pin en la Switch Matrix --- */
+    switch (uart_id)
+    {
+        case HAL_UART_ID_0:
+            /* Limpia la configuración previa de USART0_RTS en PINASSIGN0 */
+            SWM0->PINASSIGN.PINASSIGN0 &= ~SWM_PINASSIGN0_U0_RTS_O_MASK;
+            /* Asigna el nuevo pin mapeado a la señal USART0_RTS */
+            SWM0->PINASSIGN.PINASSIGN0 |= SWM_PINASSIGN0_U0_RTS_O(idx_pin);
+            return HAL_UART_OK;
+            break;
+
+        case HAL_UART_ID_1:
+            /* Limpia la configuración previa de USART1_RTS en PINASSIGN1 */
+            SWM0->PINASSIGN.PINASSIGN1 &= ~SWM_PINASSIGN1_U1_RTS_O_MASK;
+            /* Asigna el nuevo pin mapeado a la señal USART1_RTS */
+            SWM0->PINASSIGN.PINASSIGN1 |= SWM_PINASSIGN1_U1_RTS_O(idx_pin);
+            return HAL_UART_OK;
+            break;
+
+        case HAL_UART_ID_2:
+            /* Nota: La señal RTS de la UART2 se ubica en el registro PINASSIGN3 */
+            /* Limpia la configuración previa de USART2_RTS en PINASSIGN3 */
+            SWM0->PINASSIGN.PINASSIGN3 &= ~SWM_PINASSIGN3_U2_RTS_O_MASK;
+            /* Asigna el nuevo pin mapeado a la señal USART2_RTS */
+            SWM0->PINASSIGN.PINASSIGN3 |= SWM_PINASSIGN3_U2_RTS_O(idx_pin);
+            return HAL_UART_OK;
+            break;
+
+        default:
+            return HAL_UART_ERR_INVALID_ID;
+            break;
+    }
+
+    return HAL_UART_ERR; /* Retorno de seguridad por ID de UART o Pin inválido. */
+}
+
+/**
+ * @brief Configura el pin físico para la señal de control de flujo Clear to Send (CTS) de una UART.
+ */
+hal_uart_status_t hal_uart_setpin_cts(hal_uart_id_t uart_id, hal_gpio_pin_t pin_cts)
+{
+    /* Calcula el índice global del pin linealizando el puerto y el pin (Puerto * 32 + Pin) */
+    uint32_t idx_pin = pin_cts.pin + (pin_cts.port * 32);
+    
+    /* Validación de límites del pin físico dentro del rango de la Switch Matrix (SWM) */
+    if(idx_pin > 53u) /* SWM soporta los números de pin 0..53 (P0_0..P0_31, P1_0..P1_21) */
+    {
+        return HAL_UART_ERR;
+    }
+    
+    /* Validación de la existencia del ID de la UART solicitada */
+    if (!is_valid_id(uart_id))
+    {
+        return HAL_UART_ERR_INVALID_ID;
+    }
+    
+    /* --- Habilitación de Periférico SWM --- */
+    /* Habilita el reloj (Clock) para el bloque SWM en el System Control */
+    SYSCON->SYSAHBCLKCTRL0 |= (1u << SYSCON_SYSAHBCLKCTRL0_SWM_SHIFT);
+    /* Aplica un reset de hardware al bloque SWM (asertar reset) */
+    SYSCON->PRESETCTRL0 &= ~(1u << SYSCON_PRESETCTRL0_SWM_RST_N_SHIFT);
+    /* Libera el reset del bloque SWM para permitir su operación (deasertar reset) */
+    SYSCON->PRESETCTRL0 |=  (1u << SYSCON_PRESETCTRL0_SWM_RST_N_SHIFT);
+    
+    /* --- Asignación del Pin en la Switch Matrix --- */
+    switch (uart_id)
+    {
+        case HAL_UART_ID_0:
+            /* Limpia la configuración previa de USART0_CTS en PINASSIGN0 */
+            SWM0->PINASSIGN.PINASSIGN0 &= ~SWM_PINASSIGN0_U0_CTS_I_MASK;
+            /* Asigna el nuevo pin mapeado a la señal USART0_CTS */
+            SWM0->PINASSIGN.PINASSIGN0 |= SWM_PINASSIGN0_U0_CTS_I(idx_pin);
+            return HAL_UART_OK;
+            break;
+
+        case HAL_UART_ID_1:
+            /* Nota: La señal CTS de la UART1 se ubica en el registro PINASSIGN2 */
+            /* Limpia la configuración previa de USART1_CTS en PINASSIGN2 */
+            SWM0->PINASSIGN.PINASSIGN2 &= ~SWM_PINASSIGN2_U1_CTS_I_MASK;
+            /* Asigna el nuevo pin mapeado a la señal USART1_CTS */
+            SWM0->PINASSIGN.PINASSIGN2 |= SWM_PINASSIGN2_U1_CTS_I(idx_pin);
+            return HAL_UART_OK;
+            break;
+
+        case HAL_UART_ID_2:
+            /* Nota: La señal CTS de la UART2 se ubica en el registro PINASSIGN3 */
+            /* Limpia la configuración previa de USART2_CTS en PINASSIGN3 */
+            SWM0->PINASSIGN.PINASSIGN3 &= ~SWM_PINASSIGN3_U2_CTS_I_MASK;
+            /* Asigna el nuevo pin mapeado a la señal USART2_CTS */
+            SWM0->PINASSIGN.PINASSIGN3 |= SWM_PINASSIGN3_U2_CTS_I(idx_pin);
+            return HAL_UART_OK;
+            break;
+
+        default:
+            return HAL_UART_ERR_INVALID_ID;
+            break;
+    }
+
+    return HAL_UART_ERR; /* Retorno de seguridad por ID de UART o Pin inválido. */
+}
+
 
 //REVISADO
 hal_uart_status_t hal_uart_init(hal_uart_id_t uart_id, uint32_t baud_rate)
